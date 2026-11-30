@@ -6,11 +6,13 @@ const { spawn } = require("child_process");
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT = __dirname;
 const INDEX_PATH = path.join(ROOT, "index.html");
-const VIDEO_PATH = path.join(ROOT, "New Project [C3E1D98].mp4");
+const DEFAULT_VIDEO_PATH = path.join(ROOT, "New Project [C3E1D98].mp4");
+const TRANS_INTRO_PATH = path.join(ROOT, "trans intro.mp4");
+const NEW_INTRO_PATH = path.join(ROOT, "new intro.mp4");
 const SPOTIFY_APP_ID = "shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
 
-function serveVideo(req, res) {
-  fs.stat(VIDEO_PATH, (err, stats) => {
+function serveVideo(req, res, videoPath = DEFAULT_VIDEO_PATH) {
+  fs.stat(videoPath, (err, stats) => {
     if (err || !stats.isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Video file not found");
@@ -43,7 +45,7 @@ function serveVideo(req, res) {
         "Content-Length": end - start + 1,
         "Content-Type": "video/mp4",
       });
-      fs.createReadStream(VIDEO_PATH, { start, end }).pipe(res);
+      fs.createReadStream(videoPath, { start, end }).pipe(res);
       return;
     }
 
@@ -52,7 +54,7 @@ function serveVideo(req, res) {
       "Content-Type": "video/mp4",
       "Accept-Ranges": "bytes",
     });
-    fs.createReadStream(VIDEO_PATH).pipe(res);
+    fs.createReadStream(videoPath).pipe(res);
   });
 }
 
@@ -101,7 +103,17 @@ const server = http.createServer((req, res) => {
   }
 
   if (urlPath === "/video" || decodedPath === "/New Project [C3E1D98].mp4") {
-    serveVideo(req, res);
+    serveVideo(req, res, DEFAULT_VIDEO_PATH);
+    return;
+  }
+
+  if (decodedPath === "/trans intro.mp4") {
+    serveVideo(req, res, TRANS_INTRO_PATH);
+    return;
+  }
+
+  if (decodedPath === "/new intro.mp4") {
+    serveVideo(req, res, NEW_INTRO_PATH);
     return;
   }
 
