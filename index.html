@@ -127,6 +127,7 @@
     let fullscreenBlocked = false;
     let mobileAnimFrame = null;
     let mobileCleanup = null;
+    let mobileResume = null;
     let getMobileElapsed = () => 0;
 
     function updateVideoFit() {
@@ -154,7 +155,6 @@
       let snowflakes = [];
       let sprites = [];
       let lastTime = performance.now();
-      let snowFade = 1;
       let introMeta = null;
       let sheetImages = [];
       let sequenceStartMs = null;
@@ -235,6 +235,9 @@
         introCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
         initFlakes();
+        if (videoCompleted && introMeta) {
+          drawTransparentSequenceFrame(introMeta.duration);
+        }
       }
 
       function drawTransparentSequenceFrame(elapsedSec) {
@@ -275,8 +278,9 @@
       function finishIntroSequence() {
         if (videoCompleted) return;
         videoCompleted = true;
-        snowCanvas.style.opacity = "0";
-        introCanvas.style.opacity = "0";
+        if (introMeta) {
+          drawTransparentSequenceFrame(introMeta.duration);
+        }
         document.body.style.cursor = "pointer";
         if (!introAudio.paused) {
           introAudio.pause();
@@ -293,50 +297,42 @@
         const clockSec = now / 1000;
 
         let elapsedSec = 0;
-        if (sequenceStartMs !== null && introMeta) {
+        if (sequenceStartMs !== null && introMeta && !videoCompleted) {
           elapsedSec = Math.max(0, (now - sequenceStartMs) / 1000);
           if (elapsedSec >= introMeta.duration) {
             finishIntroSequence();
-          } else if (elapsedSec > introMeta.duration - 0.9) {
-            snowFade = Math.max(0, (introMeta.duration - elapsedSec) / 0.9);
           }
         }
 
         snowCtx.clearRect(0, 0, width, height);
-        if (snowFade > 0.005) {
-          for (let i = 0; i < snowflakes.length; i++) {
-            const f = snowflakes[i];
-            f.y += f.speed * dt;
-            f.x += (f.drift + Math.sin(clockSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+        for (let i = 0; i < snowflakes.length; i++) {
+          const f = snowflakes[i];
+          f.y += f.speed * dt;
+          f.x += (f.drift + Math.sin(clockSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
 
-            if (f.y - f.size > height) {
-              f.y = -f.size;
-              f.x = Math.random() * width;
-            }
-            if (f.x < -f.size) f.x = width + f.size;
-            if (f.x > width + f.size) f.x = -f.size;
-
-            snowCtx.globalAlpha = f.alpha * snowFade;
-            snowCtx.drawImage(
-              sprites[f.layer],
-              f.x - f.size * 0.5,
-              f.y - f.size * 0.5,
-              f.size,
-              f.size
-            );
+          if (f.y - f.size > height) {
+            f.y = -f.size;
+            f.x = Math.random() * width;
           }
-          snowCtx.globalAlpha = 1;
+          if (f.x < -f.size) f.x = width + f.size;
+          if (f.x > width + f.size) f.x = -f.size;
+
+          snowCtx.globalAlpha = f.alpha;
+          snowCtx.drawImage(
+            sprites[f.layer],
+            f.x - f.size * 0.5,
+            f.y - f.size * 0.5,
+            f.size,
+            f.size
+          );
         }
+        snowCtx.globalAlpha = 1;
 
         if (sequenceStartMs !== null && !videoCompleted) {
           drawTransparentSequenceFrame(elapsedSec);
         }
 
-        if (!videoCompleted || snowFade > 0.005) {
-          mobileAnimFrame = requestAnimationFrame(renderFrame);
-        } else {
-          mobileAnimFrame = null;
-        }
+        mobileAnimFrame = requestAnimationFrame(renderFrame);
       }
 
       function loadImage(src) {
@@ -379,13 +375,20 @@
         sheetImages = [];
       }
 
+      function resume() {
+        if (!cleanedUp && !leftForSpotify && mobileAnimFrame === null) {
+          lastTime = performance.now();
+          mobileAnimFrame = requestAnimationFrame(renderFrame);
+        }
+      }
+
       resizeCanvases();
       window.addEventListener("resize", resizeCanvases);
       window.addEventListener("orientationchange", resizeCanvases);
       mobileAnimFrame = requestAnimationFrame(renderFrame);
       loadSequence();
 
-      return cleanup;
+      return { cleanup, resume };
     }
 
     async function launchSpotify() {
@@ -484,15 +487,18 @@
       if (launched) {
         leftForSpotify = true;
       }
-      if ((isUnload || leftForSpotify || videoCompleted) && mobileCleanup) {
+      if ((isUnload || leftForSpotify) && mobileCleanup) {
         mobileCleanup();
         mobileCleanup = null;
+        mobileResume = null;
       }
     }
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
         handlePageBackgrounded(false);
+      } else if (document.visibilityState === "visible" && !leftForSpotify && mobileResume) {
+        mobileResume();
       }
     });
 
@@ -540,7 +546,11 @@
     window.addEventListener("orientationchange", updateVideoFit);
     window.addEventListener("DOMContentLoaded", () => {
       if (isMobile) {
-        mobileCleanup = createMobileSnowIntro();
+        const mobileCtrl = createMobileSnowIntro();
+        if (mobileCtrl) {
+          mobileCleanup = mobileCtrl.cleanup;
+          mobileResume = mobileCtrl.resume;
+        }
       } else {
         startDesktopPlayback();
       }
