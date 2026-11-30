@@ -1,5 +1,4 @@
 import React, { memo, useCallback, useEffect, useRef } from "react";
-import SnowfallCanvas from "./SnowfallCanvas";
 import { launchSpotify, MOBILE_VIDEO_SRC } from "../utils/spotifyRedirect";
 
 const MobileSnowIntro = memo(function MobileSnowIntro({ isAndroid, isIOS }) {
@@ -8,6 +7,27 @@ const MobileSnowIntro = memo(function MobileSnowIntro({ isAndroid, isIOS }) {
   const launchedRef = useRef(false);
   const leftForSpotifyRef = useRef(false);
   const iosFallbackTimerRef = useRef(null);
+
+  const attemptPlay = useCallback(() => {
+    const video = videoRef.current;
+    if (
+      !video ||
+      videoCompletedRef.current ||
+      leftForSpotifyRef.current ||
+      document.visibilityState !== "visible"
+    ) {
+      return;
+    }
+    if (video.paused) {
+      video.play().catch(() => {
+        // Wait for user tap if autoplay is blocked by browser settings.
+      });
+    }
+  }, []);
+
+  const handleCanPlay = useCallback(() => {
+    attemptPlay();
+  }, [attemptPlay]);
 
   const handleVideoEnded = useCallback(() => {
     videoCompletedRef.current = true;
@@ -73,14 +93,14 @@ const MobileSnowIntro = memo(function MobileSnowIntro({ isAndroid, isIOS }) {
     const video = videoRef.current;
     if (video) {
       video.muted = true;
-      video.play().catch(() => {
-        // Wait for user tap if autoplay is disabled by browser settings.
-      });
+      attemptPlay();
     }
 
     const handleVisibility = () => {
       if (document.visibilityState === "hidden") {
         handlePageBackgrounded();
+      } else if (document.visibilityState === "visible") {
+        attemptPlay();
       }
     };
 
@@ -97,11 +117,10 @@ const MobileSnowIntro = memo(function MobileSnowIntro({ isAndroid, isIOS }) {
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("pagehide", handlePageBackgrounded);
     };
-  }, [handleDocumentClick, handlePageBackgrounded]);
+  }, [attemptPlay, handleDocumentClick, handlePageBackgrounded]);
 
   return (
     <div className="mobile-active">
-      <SnowfallCanvas leftForSpotifyRef={leftForSpotifyRef} />
       <video
         ref={videoRef}
         id="video"
@@ -111,6 +130,9 @@ const MobileSnowIntro = memo(function MobileSnowIntro({ isAndroid, isIOS }) {
         playsInline
         webkit-playsinline="true"
         preload="auto"
+        disablePictureInPicture
+        controlsList="nodownload noplaybackrate noremoteplayback"
+        onCanPlay={handleCanPlay}
         onEnded={handleVideoEnded}
         onError={handleVideoError}
       />

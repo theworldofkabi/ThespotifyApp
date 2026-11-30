@@ -69,6 +69,7 @@ function serveVideo(req, res, videoPath) {
         "Accept-Ranges": "bytes",
         "Content-Length": end - start + 1,
         "Content-Type": "video/mp4",
+        "Cache-Control": "public, max-age=3600",
       });
       fs.createReadStream(videoPath, { start, end }).pipe(res);
       return;
@@ -78,6 +79,7 @@ function serveVideo(req, res, videoPath) {
       "Content-Length": fileSize,
       "Content-Type": "video/mp4",
       "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=3600",
     });
     fs.createReadStream(videoPath).pipe(res);
   });

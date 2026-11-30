@@ -37,7 +37,7 @@ video {
   }
 }
 
-#snowCanvas {
+.mobile-active {
   position: fixed;
   inset: 0;
   width: 100%;
@@ -45,18 +45,12 @@ video {
   width: 100vw;
   height: 100vh;
   height: 100dvh;
-  z-index: 1;
-  pointer-events: none;
-  display: block;
-  background: radial-gradient(circle at 50% 35%, #07131d 0%, #02060b 55%, #000000 100%);
+  background: #000;
 }
 
-/* Hardware-decoded video composites over snowfall via screen blend without CPU/GPU frame extraction. */
 .mobile-active video {
-  z-index: 2;
   object-fit: contain;
   object-position: center;
-  background: transparent;
-  mix-blend-mode: screen;
+  background: #000;
   transform: translateZ(0);
 }
