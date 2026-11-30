@@ -50,12 +50,47 @@
         object-fit: contain;
       }
     }
+
+    .mobile-layer {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      pointer-events: none;
+      display: none;
+    }
+
+    .mobile-active .mobile-layer {
+      display: block;
+    }
+
+    #snowCanvas {
+      z-index: 1;
+      background: radial-gradient(circle at 50% 35%, #07131d 0%, #02060b 55%, #000000 100%);
+      transition: opacity 0.65s ease;
+    }
+
+    #videoCanvas {
+      z-index: 2;
+      transition: opacity 0.45s ease;
+    }
+
+    .mobile-active video {
+      width: 2px;
+      height: 2px;
+      opacity: 0.001;
+      pointer-events: none;
+    }
   </style>
 </head>
 <body>
+  <canvas id="snowCanvas" class="mobile-layer" aria-hidden="true"></canvas>
+  <canvas id="videoCanvas" class="mobile-layer" aria-hidden="true"></canvas>
   <video
     id="video"
-    src="New%20Project%20%5BC3E1D98%5D.mp4"
     autoplay
     muted
     playsinline
@@ -65,6 +100,8 @@
 
   <script>
     const video = document.getElementById("video");
+    const snowCanvas = document.getElementById("snowCanvas");
+    const videoCanvas = document.getElementById("videoCanvas");
     const ANDROID_SPOTIFY_INTENT =
       "intent://open.spotify.com/#Intent;scheme=https;package=com.spotify.music;action=android.intent.action.VIEW;S.browser_fallback_url=https%3A%2F%2Fopen.spotify.com%2F;end";
     const isAndroid = /Android/i.test(navigator.userAgent);
@@ -73,14 +110,27 @@
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const isMobile = isAndroid || isIOS;
 
+    const DESKTOP_VIDEO_SRC = "New%20Project%20%5BC3E1D98%5D.mp4";
+    const MOBILE_VIDEO_SRC = "trans%20intro.mp4";
+
+    if (isMobile) {
+      document.body.classList.add("mobile-active");
+      video.src = MOBILE_VIDEO_SRC;
+    } else {
+      video.src = DESKTOP_VIDEO_SRC;
+    }
+
     let videoCompleted = false;
     let launched = false;
     let leftForSpotify = false;
     let iosFallbackTimer = null;
     let fullscreenBlocked = false;
+    let mobileAnimFrame = null;
 
     function updateVideoFit() {
-      if (leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) return;
+      if (isMobile || leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) {
+        return;
+      }
       const videoAspect = video.videoWidth / video.videoHeight;
       const viewportAspect = window.innerWidth / window.innerHeight;
       const aspectRatioDiff = Math.max(
@@ -89,6 +139,268 @@
       );
       // Fill edge-to-edge when screen and video proportions are close; avoid heavy cropping otherwise.
       video.style.objectFit = aspectRatioDiff <= 1.45 ? "cover" : "contain";
+    }
+
+    function createMobileSnowEffect() {
+      const snowCtx = snowCanvas.getContext("2d", { alpha: true });
+      const gl =
+        videoCanvas.getContext("webgl2", { alpha: true, premultipliedAlpha: false }) ||
+        videoCanvas.getContext("webgl", { alpha: true, premultipliedAlpha: false });
+
+      if (!snowCtx || !gl) {
+        document.body.classList.remove("mobile-active");
+        video.src = DESKTOP_VIDEO_SRC;
+        return;
+      }
+
+      let width = 0;
+      let height = 0;
+      let dpr = 1;
+      let snowflakes = [];
+      let sprites = [];
+      let lastTime = performance.now();
+      let snowFade = 1;
+
+      function makeFlakeSprite(size, innerAlpha, outerTint) {
+        const c = document.createElement("canvas");
+        c.width = size;
+        c.height = size;
+        const g = c.getContext("2d");
+        const half = size / 2;
+        const grad = g.createRadialGradient(half, half, 0, half, half, half);
+        grad.addColorStop(0, `rgba(255, 255, 255, ${innerAlpha})`);
+        grad.addColorStop(0.45, `rgba(${outerTint}, ${innerAlpha * 0.65})`);
+        grad.addColorStop(1, `rgba(${outerTint}, 0)`);
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        return c;
+      }
+
+      sprites = [
+        makeFlakeSprite(16, 0.72, "215, 232, 255"),
+        makeFlakeSprite(24, 0.88, "232, 244, 255"),
+        makeFlakeSprite(36, 0.62, "220, 238, 255"),
+      ];
+
+      function initFlakes() {
+        const areaCount = Math.round((width * height) / 14500);
+        const count = Math.min(72, Math.max(38, areaCount));
+        snowflakes = [];
+        for (let i = 0; i < count; i++) {
+          const depthRand = Math.random();
+          // Layer 0: distant fine snow, Layer 1: crisp mid snow, Layer 2: soft near bokeh snow
+          const layer = depthRand < 0.5 ? 0 : depthRand < 0.86 ? 1 : 2;
+          const size =
+            layer === 0
+              ? 3.2 + Math.random() * 2.4
+              : layer === 1
+                ? 5.5 + Math.random() * 3.8
+                : 11 + Math.random() * 7;
+          const speed =
+            layer === 0
+              ? 22 + Math.random() * 18
+              : layer === 1
+                ? 42 + Math.random() * 26
+                : 72 + Math.random() * 36;
+          snowflakes.push({
+            layer,
+            x: Math.random() * width,
+            y: Math.random() * height,
+            size,
+            speed,
+            drift: (Math.random() - 0.35) * (layer === 2 ? 18 : 10),
+            swayAmp: 6 + Math.random() * (layer === 2 ? 18 : 10),
+            swayFreq: 0.45 + Math.random() * 0.75,
+            phase: Math.random() * Math.PI * 2,
+            alpha:
+              layer === 0
+                ? 0.25 + Math.random() * 0.22
+                : layer === 1
+                  ? 0.45 + Math.random() * 0.32
+                  : 0.28 + Math.random() * 0.24,
+          });
+        }
+      }
+
+      // WebGL chroma/luma shader keys out the static gray checkerboard from trans intro.mp4 on GPU.
+      let glProgram = null;
+      let glTexture = null;
+      let uScaleLoc = null;
+
+      function initWebGL() {
+        const vsSrc = `
+          attribute vec2 a_pos;
+          varying vec2 v_uv;
+          uniform vec2 u_scale;
+          void main() {
+            v_uv = (a_pos * 0.5 + 0.5);
+            v_uv.y = 1.0 - v_uv.y;
+            gl_Position = vec4(a_pos * u_scale, 0.0, 1.0);
+          }
+        `;
+        const fsSrc = `
+          precision mediump float;
+          varying vec2 v_uv;
+          uniform sampler2D u_tex;
+          void main() {
+            vec4 c = texture2D(u_tex, v_uv);
+            float maxC = max(c.r, max(c.g, c.b));
+            float minC = min(c.r, min(c.g, c.b));
+            float sat = maxC - minC;
+            float luma = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+
+            float alphaColor = smoothstep(0.04, 0.14, sat);
+            float alphaWhite = smoothstep(0.92, 0.965, luma);
+            float alphaBlack = 1.0 - smoothstep(0.18, 0.34, luma);
+            float alpha = max(alphaColor, max(alphaWhite, alphaBlack));
+
+            // Remove faint gray checkerboard edge fringe on bright white foreground shapes.
+            vec3 cleanRgb = mix(c.rgb, vec3(1.0), smoothstep(0.91, 0.96, luma) * (1.0 - alphaColor));
+            gl_FragColor = vec4(cleanRgb, alpha);
+          }
+        `;
+
+        function compile(type, src) {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          return sh;
+        }
+
+        const prog = gl.createProgram();
+        gl.attachShader(prog, compile(gl.VERTEX_SHADER, vsSrc));
+        gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fsSrc));
+        gl.linkProgram(prog);
+        gl.useProgram(prog);
+        glProgram = prog;
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+          gl.STATIC_DRAW
+        );
+        const posLoc = gl.getAttribLocation(prog, "a_pos");
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        uScaleLoc = gl.getUniformLocation(prog, "u_scale");
+        glTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, glTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      }
+
+      function resizeCanvases() {
+        width = window.innerWidth || 360;
+        height = window.innerHeight || 640;
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        snowCanvas.width = Math.round(width * dpr);
+        snowCanvas.height = Math.round(height * dpr);
+        snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        videoCanvas.width = Math.round(width * dpr);
+        videoCanvas.height = Math.round(height * dpr);
+        gl.viewport(0, 0, videoCanvas.width, videoCanvas.height);
+        initFlakes();
+      }
+
+      function updateVideoScaleUniform() {
+        if (!uScaleLoc || !video.videoWidth || !video.videoHeight || !width || !height) {
+          return;
+        }
+        const videoAspect = video.videoWidth / video.videoHeight;
+        const viewAspect = width / height;
+        let sx = 1;
+        let sy = 1;
+        if (viewAspect > videoAspect) {
+          // Use contain on wide screens and cover when proportions are close.
+          if (viewAspect / videoAspect <= 1.35) {
+            sy = viewAspect / videoAspect;
+          } else {
+            sx = videoAspect / viewAspect;
+          }
+        } else {
+          if (videoAspect / viewAspect <= 1.35) {
+            sx = videoAspect / viewAspect;
+          } else {
+            sy = viewAspect / videoAspect;
+          }
+        }
+        gl.uniform2f(uScaleLoc, sx, sy);
+      }
+
+      function renderFrame(now) {
+        if (leftForSpotify) {
+          mobileAnimFrame = null;
+          return;
+        }
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        const elapsedSec = now / 1000;
+
+        // Smoothly fade snowfall near the end of the ~8s intro for a clean transition.
+        if (video.duration && video.currentTime > video.duration - 0.9) {
+          snowFade = Math.max(0, (video.duration - video.currentTime) / 0.9);
+        } else if (videoCompleted) {
+          snowFade = 0;
+        }
+
+        snowCtx.clearRect(0, 0, width, height);
+        if (snowFade > 0.005) {
+          for (let i = 0; i < snowflakes.length; i++) {
+            const f = snowflakes[i];
+            f.y += f.speed * dt;
+            f.x += (f.drift + Math.sin(elapsedSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+
+            if (f.y - f.size > height) {
+              f.y = -f.size;
+              f.x = Math.random() * width;
+            }
+            if (f.x < -f.size) f.x = width + f.size;
+            if (f.x > width + f.size) f.x = -f.size;
+
+            snowCtx.globalAlpha = f.alpha * snowFade;
+            snowCtx.drawImage(
+              sprites[f.layer],
+              f.x - f.size * 0.5,
+              f.y - f.size * 0.5,
+              f.size,
+              f.size
+            );
+          }
+          snowCtx.globalAlpha = 1;
+        }
+
+        if (glProgram && video.readyState >= 2) {
+          updateVideoScaleUniform();
+          gl.clearColor(0, 0, 0, 0);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+          gl.bindTexture(gl.TEXTURE_2D, glTexture);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        if (!videoCompleted || snowFade > 0.005) {
+          mobileAnimFrame = requestAnimationFrame(renderFrame);
+        } else {
+          snowCanvas.style.opacity = "0";
+          mobileAnimFrame = null;
+        }
+      }
+
+      initWebGL();
+      resizeCanvases();
+      window.addEventListener("resize", resizeCanvases);
+      window.addEventListener("orientationchange", resizeCanvases);
+      mobileAnimFrame = requestAnimationFrame(renderFrame);
     }
 
     async function launchSpotify() {
@@ -172,6 +484,10 @@
         clearTimeout(iosFallbackTimer);
         iosFallbackTimer = null;
       }
+      if (mobileAnimFrame !== null) {
+        cancelAnimationFrame(mobileAnimFrame);
+        mobileAnimFrame = null;
+      }
       if (!video.paused) {
         video.pause();
       }
@@ -214,6 +530,8 @@
     video.addEventListener("ended", () => {
       videoCompleted = true;
       if (isMobile) {
+        snowCanvas.style.opacity = "0";
+        videoCanvas.style.opacity = "0";
         document.body.style.cursor = "pointer";
         return;
       }
@@ -223,7 +541,12 @@
     video.addEventListener("loadedmetadata", updateVideoFit);
     window.addEventListener("resize", updateVideoFit);
     window.addEventListener("orientationchange", updateVideoFit);
-    window.addEventListener("DOMContentLoaded", startPlayback);
+    window.addEventListener("DOMContentLoaded", () => {
+      if (isMobile) {
+        createMobileSnowEffect();
+      }
+      startPlayback();
+    });
   </script>
 </body>
 </html>
