@@ -51,7 +51,7 @@
       }
     }
 
-    .mobile-layer {
+    #snowCanvas {
       position: fixed;
       inset: 0;
       width: 100%;
@@ -59,34 +59,29 @@
       width: 100vw;
       height: 100vh;
       height: 100dvh;
+      z-index: 1;
       pointer-events: none;
       display: none;
+      background: radial-gradient(circle at 50% 35%, #07131d 0%, #02060b 55%, #000000 100%);
     }
 
-    .mobile-active .mobile-layer {
+    .mobile-active #snowCanvas {
       display: block;
     }
 
+    /* Hardware-decoded video composites over snowfall via screen blend without CPU/GPU frame extraction. */
     .mobile-active video {
-      display: none;
-    }
-
-    #snowCanvas {
-      z-index: 1;
-      background: radial-gradient(circle at 50% 35%, #07131d 0%, #02060b 55%, #000000 100%);
-      transition: opacity 0.65s ease;
-    }
-
-    #introCanvas {
       z-index: 2;
-      transition: opacity 0.45s ease;
+      object-fit: contain;
+      object-position: center;
+      background: transparent;
+      mix-blend-mode: screen;
+      transform: translateZ(0);
     }
   </style>
 </head>
 <body>
-  <canvas id="snowCanvas" class="mobile-layer" aria-hidden="true"></canvas>
-  <canvas id="introCanvas" class="mobile-layer" aria-hidden="true"></canvas>
-  <audio id="introAudio" preload="auto"></audio>
+  <canvas id="snowCanvas" aria-hidden="true"></canvas>
   <video
     id="video"
     autoplay
@@ -98,9 +93,7 @@
 
   <script>
     const video = document.getElementById("video");
-    const introAudio = document.getElementById("introAudio");
     const snowCanvas = document.getElementById("snowCanvas");
-    const introCanvas = document.getElementById("introCanvas");
     const ANDROID_SPOTIFY_INTENT =
       "intent://open.spotify.com/#Intent;scheme=https;package=com.spotify.music;action=android.intent.action.VIEW;S.browser_fallback_url=https%3A%2F%2Fopen.spotify.com%2F;end";
     const isAndroid = /Android/i.test(navigator.userAgent);
@@ -110,12 +103,11 @@
     const isMobile = isAndroid || isIOS;
 
     const DESKTOP_VIDEO_SRC = "New%20Project%20%5BC3E1D98%5D.mp4";
-    const MOBILE_AUDIO_SRC = "new%20intro.mp4";
+    const MOBILE_VIDEO_SRC = "new%20intro.mp4";
 
     if (isMobile) {
       document.body.classList.add("mobile-active");
-      introAudio.src = MOBILE_AUDIO_SRC;
-      introAudio.muted = true;
+      video.src = MOBILE_VIDEO_SRC;
     } else {
       video.src = DESKTOP_VIDEO_SRC;
     }
@@ -125,10 +117,9 @@
     let leftForSpotify = false;
     let iosFallbackTimer = null;
     let fullscreenBlocked = false;
-    let mobileAnimFrame = null;
+    let snowAnimFrame = null;
     let mobileCleanup = null;
     let mobileResume = null;
-    let getMobileElapsed = () => 0;
 
     function updateVideoFit() {
       if (isMobile || leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) {
@@ -144,20 +135,15 @@
       video.style.objectFit = aspectRatioDiff <= 1.45 ? "cover" : "contain";
     }
 
-    function createMobileSnowIntro() {
-      const snowCtx = snowCanvas.getContext("2d", { alpha: true });
-      const introCtx = introCanvas.getContext("2d", { alpha: true });
-      if (!snowCtx || !introCtx) return null;
+    function createMobileSnowEffect() {
+      const ctx = snowCanvas.getContext("2d", { alpha: true });
+      if (!ctx) return null;
 
       let width = 0;
       let height = 0;
-      let dpr = 1;
       let snowflakes = [];
-      let sprites = [];
+      let flakeCount = 0;
       let lastTime = performance.now();
-      let introMeta = null;
-      let sheetImages = [];
-      let sequenceStartMs = null;
       let cleanedUp = false;
 
       function makeFlakeSprite(size, innerAlpha, outerTint) {
@@ -165,7 +151,7 @@
         c.width = size;
         c.height = size;
         const g = c.getContext("2d");
-        const half = size / 2;
+        const half = size * 0.5;
         const grad = g.createRadialGradient(half, half, 0, half, half, half);
         grad.addColorStop(0, `rgba(255, 255, 255, ${innerAlpha})`);
         grad.addColorStop(0.45, `rgba(${outerTint}, ${innerAlpha * 0.65})`);
@@ -175,222 +161,122 @@
         return c;
       }
 
-      sprites = [
-        makeFlakeSprite(16, 0.72, "215, 232, 255"),
-        makeFlakeSprite(24, 0.88, "232, 244, 255"),
-        makeFlakeSprite(36, 0.62, "220, 238, 255"),
+      const sprites = [
+        makeFlakeSprite(14, 0.72, "215, 232, 255"),
+        makeFlakeSprite(22, 0.88, "232, 244, 255"),
+        makeFlakeSprite(32, 0.60, "220, 238, 255"),
       ];
 
       function initFlakes() {
-        const areaCount = Math.round((width * height) / 14500);
-        const count = Math.min(72, Math.max(38, areaCount));
-        snowflakes = [];
-        for (let i = 0; i < count; i++) {
-          const depthRand = Math.random();
-          // Layer 0: distant fine snow, Layer 1: crisp mid snow, Layer 2: soft near bokeh snow
-          const layer = depthRand < 0.5 ? 0 : depthRand < 0.86 ? 1 : 2;
-          const size =
-            layer === 0
-              ? 3.2 + Math.random() * 2.4
-              : layer === 1
-                ? 5.5 + Math.random() * 3.8
-                : 11 + Math.random() * 7;
-          const speed =
-            layer === 0
-              ? 22 + Math.random() * 18
-              : layer === 1
-                ? 42 + Math.random() * 26
-                : 72 + Math.random() * 36;
-          snowflakes.push({
-            layer,
-            x: Math.random() * width,
-            y: Math.random() * height,
-            size,
-            speed,
-            drift: (Math.random() - 0.35) * (layer === 2 ? 18 : 10),
-            swayAmp: 6 + Math.random() * (layer === 2 ? 18 : 10),
-            swayFreq: 0.45 + Math.random() * 0.75,
-            phase: Math.random() * Math.PI * 2,
-            alpha:
+        const targetCount = Math.min(48, Math.max(28, Math.round((width * height) / 18000)));
+        if (snowflakes.length !== targetCount) {
+          snowflakes = new Array(targetCount);
+          for (let i = 0; i < targetCount; i++) {
+            const depthRand = Math.random();
+            const layer = depthRand < 0.5 ? 0 : depthRand < 0.86 ? 1 : 2;
+            const size =
               layer === 0
-                ? 0.25 + Math.random() * 0.22
+                ? 3.0 + Math.random() * 2.2
                 : layer === 1
-                  ? 0.45 + Math.random() * 0.32
-                  : 0.28 + Math.random() * 0.24,
-          });
+                  ? 5.2 + Math.random() * 3.4
+                  : 10.5 + Math.random() * 6.0;
+            const speed =
+              layer === 0
+                ? 22 + Math.random() * 16
+                : layer === 1
+                  ? 40 + Math.random() * 24
+                  : 68 + Math.random() * 32;
+            snowflakes[i] = {
+              layer,
+              x: Math.random() * width,
+              y: Math.random() * height,
+              size,
+              half: size * 0.5,
+              speed,
+              drift: (Math.random() - 0.35) * (layer === 2 ? 16 : 9),
+              swayAmp: 6 + Math.random() * (layer === 2 ? 16 : 9),
+              swayFreq: 0.45 + Math.random() * 0.7,
+              phase: Math.random() * Math.PI * 2,
+              alpha:
+                layer === 0
+                  ? 0.24 + Math.random() * 0.22
+                  : layer === 1
+                    ? 0.44 + Math.random() * 0.30
+                    : 0.26 + Math.random() * 0.22,
+            };
+          }
+        } else {
+          for (let i = 0; i < targetCount; i++) {
+            snowflakes[i].x = Math.random() * width;
+            snowflakes[i].y = Math.random() * height;
+          }
         }
+        flakeCount = targetCount;
       }
 
-      function resizeCanvases() {
-        width = introCanvas.clientWidth || window.innerWidth || 360;
-        height = introCanvas.clientHeight || window.innerHeight || 640;
-        const rawDpr = window.devicePixelRatio || 1;
-        dpr = Math.min(rawDpr, 2);
-        const introDpr = Math.min(rawDpr, 3);
-
+      function resizeCanvas() {
+        width = snowCanvas.clientWidth || window.innerWidth || 360;
+        height = snowCanvas.clientHeight || window.innerHeight || 640;
+        // Cap snow DPR at 1.5 so soft blurred particles stay crisp without heavy GPU fillrate cost.
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         snowCanvas.width = Math.round(width * dpr);
         snowCanvas.height = Math.round(height * dpr);
-        snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-        introCanvas.width = Math.round(width * introDpr);
-        introCanvas.height = Math.round(height * introDpr);
-        introCtx.setTransform(introDpr, 0, 0, introDpr, 0, 0);
-        introCtx.imageSmoothingEnabled = true;
-        introCtx.imageSmoothingQuality = "high";
-
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         initFlakes();
-        if (videoCompleted && introMeta) {
-          drawTransparentSequenceFrame(introMeta.duration);
-        }
       }
 
-      function drawTransparentSequenceFrame(elapsedSec) {
-        introCtx.clearRect(0, 0, width, height);
-        if (!introMeta || !sheetImages.length) return;
-
-        const frameIdx = Math.min(
-          introMeta.frames.length - 1,
-          Math.max(0, Math.floor(elapsedSec * introMeta.fps))
-        );
-        const cropIdx = introMeta.frames[frameIdx];
-        if (cropIdx < 0) return;
-
-        const crop = introMeta.crops[cropIdx];
-        if (!crop) return;
-        const [sheetIdx, sx, sy, sw, sh, dx, dy] = crop;
-        const sheet = sheetImages[sheetIdx];
-        if (!sheet) return;
-
-        // Preserve original aspect ratio without cropping or distorting the extracted PNG sequence.
-        const scale = Math.min(width / introMeta.w, height / introMeta.h);
-        const offsetX = (width - introMeta.w * scale) * 0.5;
-        const offsetY = (height - introMeta.h * scale) * 0.5;
-
-        introCtx.drawImage(
-          sheet,
-          sx,
-          sy,
-          sw,
-          sh,
-          offsetX + dx * scale,
-          offsetY + dy * scale,
-          sw * scale,
-          sh * scale
-        );
-      }
-
-      function finishIntroSequence() {
-        if (videoCompleted) return;
-        videoCompleted = true;
-        if (introMeta) {
-          drawTransparentSequenceFrame(introMeta.duration);
-        }
-        document.body.style.cursor = "pointer";
-        if (!introAudio.paused) {
-          introAudio.pause();
-        }
-      }
-
-      function renderFrame(now) {
+      function renderSnow(now) {
         if (cleanedUp || leftForSpotify) {
-          mobileAnimFrame = null;
+          snowAnimFrame = null;
           return;
         }
         const dt = Math.min(0.05, (now - lastTime) / 1000);
         lastTime = now;
-        const clockSec = now / 1000;
 
-        let elapsedSec = 0;
-        if (sequenceStartMs !== null && introMeta && !videoCompleted) {
-          elapsedSec = Math.max(0, (now - sequenceStartMs) / 1000);
-          if (elapsedSec >= introMeta.duration) {
-            finishIntroSequence();
-          }
-        }
-
-        snowCtx.clearRect(0, 0, width, height);
-        for (let i = 0; i < snowflakes.length; i++) {
+        ctx.clearRect(0, 0, width, height);
+        for (let i = 0; i < flakeCount; i++) {
           const f = snowflakes[i];
+          f.phase += f.swayFreq * dt;
           f.y += f.speed * dt;
-          f.x += (f.drift + Math.sin(clockSec * f.swayFreq + f.phase) * f.swayAmp) * dt;
+          f.x += (f.drift + Math.sin(f.phase) * f.swayAmp) * dt;
 
-          if (f.y - f.size > height) {
-            f.y = -f.size;
+          if (f.y - f.half > height) {
+            f.y = -f.half;
             f.x = Math.random() * width;
           }
-          if (f.x < -f.size) f.x = width + f.size;
-          if (f.x > width + f.size) f.x = -f.size;
+          if (f.x < -f.half) f.x = width + f.half;
+          else if (f.x > width + f.half) f.x = -f.half;
 
-          snowCtx.globalAlpha = f.alpha;
-          snowCtx.drawImage(
-            sprites[f.layer],
-            f.x - f.size * 0.5,
-            f.y - f.size * 0.5,
-            f.size,
-            f.size
-          );
+          ctx.globalAlpha = f.alpha;
+          ctx.drawImage(sprites[f.layer], f.x - f.half, f.y - f.half, f.size, f.size);
         }
-        snowCtx.globalAlpha = 1;
+        ctx.globalAlpha = 1;
 
-        if (sequenceStartMs !== null && !videoCompleted) {
-          drawTransparentSequenceFrame(elapsedSec);
-        }
-
-        mobileAnimFrame = requestAnimationFrame(renderFrame);
-      }
-
-      function loadImage(src) {
-        return new Promise((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => resolve(img);
-          img.onerror = reject;
-          img.src = src;
-        });
-      }
-
-      async function loadSequence() {
-        try {
-          const res = await fetch("intro-frames.json");
-          if (!res.ok) throw new Error("Failed to load intro-frames.json");
-          const meta = await res.json();
-          const imgs = await Promise.all(meta.sheets.map(loadImage));
-          if (cleanedUp) return;
-          introMeta = meta;
-          sheetImages = imgs;
-          sequenceStartMs = performance.now();
-        } catch {
-          // Ensure tap-to-Spotify still becomes available after 8s if PNG sequence assets fail to load.
-          setTimeout(finishIntroSequence, 8000);
-        }
-      }
-
-      getMobileElapsed = () =>
-        sequenceStartMs !== null ? Math.max(0, (performance.now() - sequenceStartMs) / 1000) : 0;
-
-      function cleanup() {
-        cleanedUp = true;
-        if (mobileAnimFrame !== null) {
-          cancelAnimationFrame(mobileAnimFrame);
-          mobileAnimFrame = null;
-        }
-        window.removeEventListener("resize", resizeCanvases);
-        window.removeEventListener("orientationchange", resizeCanvases);
-        snowflakes = [];
-        sheetImages = [];
+        snowAnimFrame = requestAnimationFrame(renderSnow);
       }
 
       function resume() {
-        if (!cleanedUp && !leftForSpotify && mobileAnimFrame === null) {
+        if (!cleanedUp && !leftForSpotify && snowAnimFrame === null) {
           lastTime = performance.now();
-          mobileAnimFrame = requestAnimationFrame(renderFrame);
+          snowAnimFrame = requestAnimationFrame(renderSnow);
         }
       }
 
-      resizeCanvases();
-      window.addEventListener("resize", resizeCanvases);
-      window.addEventListener("orientationchange", resizeCanvases);
-      mobileAnimFrame = requestAnimationFrame(renderFrame);
-      loadSequence();
+      function cleanup() {
+        cleanedUp = true;
+        if (snowAnimFrame !== null) {
+          cancelAnimationFrame(snowAnimFrame);
+          snowAnimFrame = null;
+        }
+        window.removeEventListener("resize", resizeCanvas);
+        window.removeEventListener("orientationchange", resizeCanvas);
+        snowflakes.length = 0;
+      }
+
+      resizeCanvas();
+      window.addEventListener("resize", resizeCanvas);
+      window.addEventListener("orientationchange", resizeCanvas);
+      snowAnimFrame = requestAnimationFrame(renderSnow);
 
       return { cleanup, resume };
     }
@@ -461,7 +347,7 @@
       }
     }
 
-    async function startDesktopPlayback() {
+    async function startPlayback() {
       // Always start muted on launch to avoid browser audio-autoplay permission prompts.
       video.muted = true;
       try {
@@ -476,18 +362,14 @@
         clearTimeout(iosFallbackTimer);
         iosFallbackTimer = null;
       }
-      if (mobileAnimFrame !== null) {
-        cancelAnimationFrame(mobileAnimFrame);
-        mobileAnimFrame = null;
+      if (snowAnimFrame !== null) {
+        cancelAnimationFrame(snowAnimFrame);
+        snowAnimFrame = null;
       }
       if (!video.paused) {
         video.pause();
       }
-      if (!introAudio.paused) {
-        introAudio.pause();
-      }
       video.muted = true;
-      introAudio.muted = true;
       if (launched) {
         leftForSpotify = true;
       }
@@ -517,18 +399,9 @@
         return;
       }
 
-      if (isMobile) {
-        if (introAudio.muted) {
-          introAudio.muted = false;
-          try {
-            introAudio.currentTime = getMobileElapsed();
-            await introAudio.play();
-          } catch {}
-        }
-        return;
+      if (!isAndroid) {
+        enterFullscreen();
       }
-
-      enterFullscreen();
       if (video.muted) {
         video.muted = false;
       }
@@ -540,8 +413,11 @@
     });
 
     video.addEventListener("ended", () => {
-      if (isMobile) return;
       videoCompleted = true;
+      if (isMobile) {
+        document.body.style.cursor = "pointer";
+        return;
+      }
       launchSpotify();
     });
 
@@ -550,14 +426,13 @@
     window.addEventListener("orientationchange", updateVideoFit);
     window.addEventListener("DOMContentLoaded", () => {
       if (isMobile) {
-        const mobileCtrl = createMobileSnowIntro();
+        const mobileCtrl = createMobileSnowEffect();
         if (mobileCtrl) {
           mobileCleanup = mobileCtrl.cleanup;
           mobileResume = mobileCtrl.resume;
         }
-      } else {
-        startDesktopPlayback();
       }
+      startPlayback();
     });
   </script>
 </body>
