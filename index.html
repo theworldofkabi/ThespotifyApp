@@ -222,8 +222,8 @@
       }
 
       function resizeCanvases() {
-        width = window.innerWidth || 360;
-        height = window.innerHeight || 640;
+        width = introCanvas.clientWidth || window.innerWidth || 360;
+        height = introCanvas.clientHeight || window.innerHeight || 640;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
 
         snowCanvas.width = Math.round(width * dpr);
@@ -233,6 +233,8 @@
         introCanvas.width = Math.round(width * dpr);
         introCanvas.height = Math.round(height * dpr);
         introCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        introCtx.imageSmoothingEnabled = true;
+        introCtx.imageSmoothingQuality = "high";
 
         initFlakes();
         if (videoCompleted && introMeta) {
