@@ -145,6 +145,8 @@
       let flakeCount = 0;
       let lastTime = performance.now();
       let cleanedUp = false;
+      let inViewport = true;
+      let observer = null;
 
       function makeFlakeSprite(size, innerAlpha, outerTint) {
         const c = document.createElement("canvas");
@@ -226,7 +228,7 @@
       }
 
       function renderSnow(now) {
-        if (cleanedUp || leftForSpotify) {
+        if (cleanedUp || leftForSpotify || !inViewport) {
           snowAnimFrame = null;
           return;
         }
@@ -255,8 +257,21 @@
         snowAnimFrame = requestAnimationFrame(renderSnow);
       }
 
+      function pause() {
+        if (snowAnimFrame !== null) {
+          cancelAnimationFrame(snowAnimFrame);
+          snowAnimFrame = null;
+        }
+      }
+
       function resume() {
-        if (!cleanedUp && !leftForSpotify && snowAnimFrame === null) {
+        if (
+          !cleanedUp &&
+          !leftForSpotify &&
+          inViewport &&
+          document.visibilityState === "visible" &&
+          snowAnimFrame === null
+        ) {
           lastTime = performance.now();
           snowAnimFrame = requestAnimationFrame(renderSnow);
         }
@@ -264,13 +279,30 @@
 
       function cleanup() {
         cleanedUp = true;
-        if (snowAnimFrame !== null) {
-          cancelAnimationFrame(snowAnimFrame);
-          snowAnimFrame = null;
+        pause();
+        if (observer) {
+          observer.disconnect();
+          observer = null;
         }
         window.removeEventListener("resize", resizeCanvas);
         window.removeEventListener("orientationchange", resizeCanvas);
         snowflakes.length = 0;
+      }
+
+      if ("IntersectionObserver" in window) {
+        observer = new IntersectionObserver(
+          (entries) => {
+            const visible = entries.some((e) => e.isIntersecting);
+            inViewport = visible;
+            if (visible) {
+              resume();
+            } else {
+              pause();
+            }
+          },
+          { threshold: 0.01 }
+        );
+        observer.observe(snowCanvas);
       }
 
       resizeCanvas();
@@ -419,6 +451,13 @@
         return;
       }
       launchSpotify();
+    });
+
+    video.addEventListener("error", () => {
+      if (isMobile && !videoCompleted) {
+        videoCompleted = true;
+        document.body.style.cursor = "pointer";
+      }
     });
 
     video.addEventListener("loadedmetadata", updateVideoFit);
