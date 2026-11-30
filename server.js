@@ -64,6 +64,8 @@ const STATIC_ASSETS = {
   "/spotify-icon-512.png": { file: "spotify-icon-512.png", type: "image/png" },
   "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
   "/intro-sheet-0.png": { file: "intro-sheet-0.png", type: "image/png" },
+  "/intro-sheet-1.png": { file: "intro-sheet-1.png", type: "image/png" },
+  "/intro-sheet-2.png": { file: "intro-sheet-2.png", type: "image/png" },
   "/intro-frames.json": { file: "intro-frames.json", type: "application/json; charset=utf-8" },
 };
 

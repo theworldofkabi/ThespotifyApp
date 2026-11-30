@@ -224,15 +224,17 @@
       function resizeCanvases() {
         width = introCanvas.clientWidth || window.innerWidth || 360;
         height = introCanvas.clientHeight || window.innerHeight || 640;
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const rawDpr = window.devicePixelRatio || 1;
+        dpr = Math.min(rawDpr, 2);
+        const introDpr = Math.min(rawDpr, 3);
 
         snowCanvas.width = Math.round(width * dpr);
         snowCanvas.height = Math.round(height * dpr);
         snowCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-        introCanvas.width = Math.round(width * dpr);
-        introCanvas.height = Math.round(height * dpr);
-        introCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        introCanvas.width = Math.round(width * introDpr);
+        introCanvas.height = Math.round(height * introDpr);
+        introCtx.setTransform(introDpr, 0, 0, introDpr, 0, 0);
         introCtx.imageSmoothingEnabled = true;
         introCtx.imageSmoothingQuality = "high";
 
