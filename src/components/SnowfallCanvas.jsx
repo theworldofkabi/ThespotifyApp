@@ -1,39 +1,18 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 
-function createSnowflakeEmojiSprite(glowColor, coreHighlight) {
-  const size = 128;
+function createFlakeSprite(size, innerAlpha, outerTint) {
   const c = document.createElement("canvas");
   c.width = size;
   c.height = size;
   const g = c.getContext("2d");
   if (!g) return c;
-
-  const center = size * 0.5;
-
-  // Soft radial frosty aura baked once into the sprite to avoid per-frame shadowBlur cost.
-  const aura = g.createRadialGradient(center, center, 4, center, center, center * 0.85);
-  aura.addColorStop(0, coreHighlight);
-  aura.addColorStop(0.38, glowColor);
-  aura.addColorStop(1, "rgba(130, 205, 255, 0)");
-  g.fillStyle = aura;
+  const half = size * 0.5;
+  const grad = g.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, `rgba(255, 255, 255, ${innerAlpha})`);
+  grad.addColorStop(0.45, `rgba(${outerTint}, ${innerAlpha * 0.65})`);
+  grad.addColorStop(1, `rgba(${outerTint}, 0)`);
+  g.fillStyle = grad;
   g.fillRect(0, 0, size, size);
-
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.font = '76px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
-
-  // Crisp luminous outer halo + icy-white core highlight
-  g.save();
-  g.shadowColor = "rgba(165, 225, 255, 0.95)";
-  g.shadowBlur = 12;
-  g.fillStyle = "#f4fbff";
-  g.fillText("❄️", center, center + 2);
-  g.restore();
-
-  // Second sharp pass ensures crisp crystal edges without blurriness
-  g.fillStyle = "#ffffff";
-  g.fillText("❄️", center, center + 2);
-
   return c;
 }
 
@@ -47,44 +26,54 @@ const SnowfallCanvas = memo(function SnowfallCanvas({ leftForSpotifyRef }) {
   const inViewportRef = useRef(true);
   const cleanedUpRef = useRef(false);
 
-  // Pre-render luminous icy-white / cool-blue ❄️ sprites once per mount.
+  // Pre-render the 3 depth-layer radial sprites once per component lifetime.
   const sprites = useMemo(() => {
     if (typeof document === "undefined") return [];
     return [
-      createSnowflakeEmojiSprite("rgba(155, 220, 255, 0.24)", "rgba(230, 248, 255, 0.34)"),
-      createSnowflakeEmojiSprite("rgba(120, 200, 255, 0.28)", "rgba(210, 240, 255, 0.30)"),
+      createFlakeSprite(14, 0.72, "215, 232, 255"),
+      createFlakeSprite(22, 0.88, "232, 244, 255"),
+      createFlakeSprite(32, 0.6, "220, 238, 255"),
     ];
   }, []);
 
   const initFlakes = useCallback((width, height) => {
-    // Keep density minimal (8-15 visible snowflakes) for an elegant, uncluttered look.
-    const targetCount = Math.min(14, Math.max(9, Math.round((width * height) / 38000)));
+    const targetCount = Math.min(48, Math.max(28, Math.round((width * height) / 18000)));
     const pool = snowflakesRef.current;
 
     if (pool.length !== targetCount) {
       const nextPool = new Array(targetCount);
       for (let i = 0; i < targetCount; i++) {
-        const z = 0.2 + Math.random() * 0.8; // depth: 0.2 (far) .. 1.0 (near)
-        const baseSize = 26 + z * 26; // crisp glowing crystal sizes across Z depth
+        const depthRand = Math.random();
+        const layer = depthRand < 0.5 ? 0 : depthRand < 0.86 ? 1 : 2;
+        const size =
+          layer === 0
+            ? 3.0 + Math.random() * 2.2
+            : layer === 1
+              ? 5.2 + Math.random() * 3.4
+              : 10.5 + Math.random() * 6.0;
+        const speed =
+          layer === 0
+            ? 22 + Math.random() * 16
+            : layer === 1
+              ? 40 + Math.random() * 24
+              : 68 + Math.random() * 32;
         nextPool[i] = {
-          spriteIdx: i % 2,
-          z,
+          layer,
           x: Math.random() * width,
           y: Math.random() * height,
-          size: baseSize,
-          half: baseSize * 0.5,
-          speedY: 14 + z * 18, // gentle floating descent (14..32 px/s)
-          driftX: (Math.random() - 0.5) * (6 + z * 8),
-          swayAmp: 6 + z * 12,
-          swayFreq: 0.35 + Math.random() * 0.45,
-          swayPhase: Math.random() * Math.PI * 2,
-          rotX: Math.random() * Math.PI * 2,
-          rotY: Math.random() * Math.PI * 2,
-          rotZ: Math.random() * Math.PI * 2,
-          velX: (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.65),
-          velY: (Math.random() < 0.5 ? -1 : 1) * (0.55 + Math.random() * 0.75),
-          velZ: (Math.random() - 0.5) * 0.5,
-          baseAlpha: 0.48 + z * 0.44,
+          size,
+          half: size * 0.5,
+          speed,
+          drift: (Math.random() - 0.35) * (layer === 2 ? 16 : 9),
+          swayAmp: 6 + Math.random() * (layer === 2 ? 16 : 9),
+          swayFreq: 0.45 + Math.random() * 0.7,
+          phase: Math.random() * Math.PI * 2,
+          alpha:
+            layer === 0
+              ? 0.24 + Math.random() * 0.22
+              : layer === 1
+                ? 0.44 + Math.random() * 0.3
+                : 0.26 + Math.random() * 0.22,
         };
       }
       snowflakesRef.current = nextPool;
@@ -131,40 +120,23 @@ const SnowfallCanvas = memo(function SnowfallCanvas({ leftForSpotifyRef }) {
       const count = flakeCountRef.current;
 
       ctx.clearRect(0, 0, width, height);
-
       for (let i = 0; i < count; i++) {
         const f = pool[i];
-        f.swayPhase += f.swayFreq * dt;
-        f.y += f.speedY * dt;
-        f.x += (f.driftX + Math.sin(f.swayPhase) * f.swayAmp) * dt;
+        f.phase += f.swayFreq * dt;
+        f.y += f.speed * dt;
+        f.x += (f.drift + Math.sin(f.phase) * f.swayAmp) * dt;
 
-        f.rotX += f.velX * dt;
-        f.rotY += f.velY * dt;
-        f.rotZ += f.velZ * dt;
-
-        if (f.y - f.size > height) {
-          f.y = -f.size;
+        if (f.y - f.half > height) {
+          f.y = -f.half;
           f.x = Math.random() * width;
         }
-        if (f.x < -f.size) f.x = width + f.size;
-        else if (f.x > width + f.size) f.x = -f.size;
+        if (f.x < -f.half) f.x = width + f.half;
+        else if (f.x > width + f.half) f.x = -f.half;
 
-        // 3D perspective foreshortening along X & Y axes + subtle Z-depth scale
-        const cosX = Math.cos(f.rotX);
-        const cosY = Math.cos(f.rotY);
-        const depthPerspective = 0.85 + (0.15 * (1 + Math.sin(f.rotX)) * f.z);
-        const scaleX = (Math.abs(cosY) < 0.08 ? (cosY < 0 ? -0.08 : 0.08) : cosY) * depthPerspective;
-        const scaleY = (Math.abs(cosX) < 0.08 ? (cosX < 0 ? -0.08 : 0.08) : cosX) * depthPerspective;
-        const shimmer = 0.55 + 0.45 * Math.abs(cosX * cosY);
-
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.rotate(f.rotZ);
-        ctx.scale(scaleX, scaleY);
-        ctx.globalAlpha = f.baseAlpha * shimmer;
-        ctx.drawImage(sprites[f.spriteIdx], -f.half, -f.half, f.size, f.size);
-        ctx.restore();
+        ctx.globalAlpha = f.alpha;
+        ctx.drawImage(sprites[f.layer], f.x - f.half, f.y - f.half, f.size, f.size);
       }
+      ctx.globalAlpha = 1;
 
       animFrameRef.current = requestAnimationFrame(renderSnow);
     },
@@ -192,14 +164,12 @@ const SnowfallCanvas = memo(function SnowfallCanvas({ leftForSpotifyRef }) {
 
     const width = canvas.clientWidth || window.innerWidth || 360;
     const height = canvas.clientHeight || window.innerHeight || 640;
-    // Cap at 2x DPR so glowing ❄️ emoji crystals remain crisp without heavy fillrate cost.
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // Cap snow DPR at 1.5 so soft blurred particles stay crisp without heavy GPU fillrate cost.
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
 
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
 
     sizeRef.current = { width, height };
     initFlakes(width, height);
