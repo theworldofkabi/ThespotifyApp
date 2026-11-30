@@ -1,43 +1,16 @@
-import http from "http";
-import fs from "fs";
-import path from "path";
-import { spawn } from "child_process";
-import { fileURLToPath } from "url";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const { spawn } = require("child_process");
 
 const PORT = Number(process.env.PORT) || 3000;
-const DIST_DIR = path.join(__dirname, "dist");
-const PUBLIC_DIR = path.join(__dirname, "public");
+const ROOT = __dirname;
+const INDEX_PATH = path.join(ROOT, "index.html");
+const VIDEO_PATH = path.join(ROOT, "New Project [C3E1D98].mp4");
 const SPOTIFY_APP_ID = "shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
 
-const MIME_TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "application/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".json": "application/json; charset=utf-8",
-  ".webmanifest": "application/manifest+json; charset=utf-8",
-  ".mp4": "video/mp4",
-};
-
-function resolveAssetPath(relPath) {
-  const safeRel = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, "");
-  const distCandidate = path.join(DIST_DIR, safeRel);
-  if (fs.existsSync(distCandidate) && fs.statSync(distCandidate).isFile()) {
-    return distCandidate;
-  }
-  const publicCandidate = path.join(PUBLIC_DIR, safeRel);
-  if (fs.existsSync(publicCandidate) && fs.statSync(publicCandidate).isFile()) {
-    return publicCandidate;
-  }
-  return null;
-}
-
-function serveVideo(req, res, videoPath) {
-  fs.stat(videoPath, (err, stats) => {
+function serveVideo(req, res) {
+  fs.stat(VIDEO_PATH, (err, stats) => {
     if (err || !stats.isFile()) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("Video file not found");
@@ -69,9 +42,8 @@ function serveVideo(req, res, videoPath) {
         "Accept-Ranges": "bytes",
         "Content-Length": end - start + 1,
         "Content-Type": "video/mp4",
-        "Cache-Control": "public, max-age=3600",
       });
-      fs.createReadStream(videoPath, { start, end }).pipe(res);
+      fs.createReadStream(VIDEO_PATH, { start, end }).pipe(res);
       return;
     }
 
@@ -79,14 +51,59 @@ function serveVideo(req, res, videoPath) {
       "Content-Length": fileSize,
       "Content-Type": "video/mp4",
       "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=3600",
     });
-    fs.createReadStream(videoPath).pipe(res);
+    fs.createReadStream(VIDEO_PATH).pipe(res);
   });
 }
 
+const STATIC_ASSETS = {
+  "/spotify-logo.svg": { file: "spotify-logo.svg", type: "image/svg+xml" },
+  "/spotify-icon-192.png": { file: "spotify-icon-192.png", type: "image/png" },
+  "/spotify-icon-512.png": { file: "spotify-icon-512.png", type: "image/png" },
+  "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
+};
+
 const server = http.createServer((req, res) => {
   const urlPath = (req.url || "/").split("?")[0];
+
+  if (urlPath === "/" || urlPath === "/index.html") {
+    fs.readFile(INDEX_PATH, (err, data) => {
+      if (err) {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        res.end("Failed to load index.html");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(data);
+    });
+    return;
+  }
+
+  if (Object.prototype.hasOwnProperty.call(STATIC_ASSETS, urlPath)) {
+    const asset = STATIC_ASSETS[urlPath];
+    fs.readFile(path.join(ROOT, asset.file), (err, data) => {
+      if (err) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("Asset not found");
+        return;
+      }
+      res.writeHead(200, { "Content-Type": asset.type });
+      res.end(data);
+    });
+    return;
+  }
+
+  let decodedPath = urlPath;
+  try {
+    decodedPath = decodeURIComponent(urlPath);
+  } catch {
+    decodedPath = urlPath;
+  }
+
+  if (urlPath === "/video" || decodedPath === "/New Project [C3E1D98].mp4") {
+    serveVideo(req, res);
+    return;
+  }
 
   if (urlPath === "/open-spotify" && req.method === "POST") {
     try {
@@ -104,44 +121,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  let decodedPath = urlPath;
-  try {
-    decodedPath = decodeURIComponent(urlPath);
-  } catch {
-    decodedPath = urlPath;
-  }
-
-  if (decodedPath === "/video") {
-    const videoFile = resolveAssetPath("New Project [C3E1D98].mp4");
-    if (videoFile) {
-      serveVideo(req, res, videoFile);
-      return;
-    }
-  }
-
-  const relPath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "");
-  const assetPath = resolveAssetPath(relPath);
-  if (!assetPath) {
-    res.writeHead(404, { "Content-Type": "text/plain" });
-    res.end("Not found");
-    return;
-  }
-
-  const ext = path.extname(assetPath).toLowerCase();
-  if (ext === ".mp4") {
-    serveVideo(req, res, assetPath);
-    return;
-  }
-
-  fs.readFile(assetPath, (err, data) => {
-    if (err) {
-      res.writeHead(500, { "Content-Type": "text/plain" });
-      res.end("Failed to load asset");
-      return;
-    }
-    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
-    res.end(data);
-  });
+  res.writeHead(404, { "Content-Type": "text/plain" });
+  res.end("Not found");
 });
 
 server.listen(PORT, "127.0.0.1", () => {

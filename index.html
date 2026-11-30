@@ -8,13 +8,222 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>Playing</title>
-  <link rel="icon" type="image/svg+xml" href="/spotify-logo.svg" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/spotify-icon-192.png" />
-  <link rel="apple-touch-icon" href="/spotify-icon-192.png" />
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="spotify-logo.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="spotify-icon-192.png" />
+  <link rel="apple-touch-icon" href="spotify-icon-192.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: #000;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      width: 100vw;
+      height: 100vh;
+      height: 100dvh;
+      object-fit: cover;
+      object-position: center;
+      background: #000;
+      display: block;
+    }
+
+    @media (max-aspect-ratio: 1 / 1) {
+      video {
+        object-fit: contain;
+      }
+    }
+  </style>
 </head>
 <body>
-  <div id="root"></div>
-  <script type="module" src="/src/main.jsx"></script>
+  <video
+    id="video"
+    src="New%20Project%20%5BC3E1D98%5D.mp4"
+    autoplay
+    muted
+    playsinline
+    webkit-playsinline
+    preload="auto"
+  ></video>
+
+  <script>
+    const video = document.getElementById("video");
+    const ANDROID_SPOTIFY_INTENT =
+      "intent://open.spotify.com/#Intent;scheme=https;package=com.spotify.music;action=android.intent.action.VIEW;S.browser_fallback_url=https%3A%2F%2Fopen.spotify.com%2F;end";
+    const isAndroid = /Android/i.test(navigator.userAgent);
+    const isIOS =
+      /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isMobile = isAndroid || isIOS;
+
+    let videoCompleted = false;
+    let launched = false;
+    let leftForSpotify = false;
+    let iosFallbackTimer = null;
+    let fullscreenBlocked = false;
+
+    function updateVideoFit() {
+      if (leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) return;
+      const videoAspect = video.videoWidth / video.videoHeight;
+      const viewportAspect = window.innerWidth / window.innerHeight;
+      const aspectRatioDiff = Math.max(
+        videoAspect / viewportAspect,
+        viewportAspect / videoAspect
+      );
+      // Fill edge-to-edge when screen and video proportions are close; avoid heavy cropping otherwise.
+      video.style.objectFit = aspectRatioDiff <= 1.45 ? "cover" : "contain";
+    }
+
+    async function launchSpotify() {
+      if (launched) return;
+      launched = true;
+
+      const isLocal =
+        window.location.hostname === "localhost" ||
+        window.location.hostname === "127.0.0.1";
+
+      if (isLocal) {
+        try {
+          const res = await fetch("/open-spotify", { method: "POST" });
+          if (res.ok) return;
+        } catch {
+          // Fall back to URI launch if the local helper endpoint is unavailable.
+        }
+      }
+
+      if (isAndroid) {
+        try {
+          window.location.href = ANDROID_SPOTIFY_INTENT;
+        } catch {
+          // Gracefully ignore if Android/browser security blocks external intent navigation.
+        }
+        return;
+      }
+
+      if (isIOS) {
+        try {
+          window.location.href = "spotify://";
+          iosFallbackTimer = setTimeout(() => {
+            iosFallbackTimer = null;
+            if (!leftForSpotify && document.visibilityState === "visible") {
+              window.location.replace("https://open.spotify.com/");
+            }
+          }, 1500);
+        } catch {
+          // Gracefully ignore if browser security blocks external navigation.
+        }
+        return;
+      }
+
+      try {
+        window.location.href = "spotify:";
+      } catch {
+        // Gracefully ignore if external protocol navigation is blocked.
+      }
+    }
+
+    async function enterFullscreen() {
+      if (fullscreenBlocked || document.fullscreenElement || document.webkitFullscreenElement) {
+        return;
+      }
+      const root = document.documentElement;
+      const requestFs = root.requestFullscreen || root.webkitRequestFullscreen;
+      if (!requestFs) {
+        fullscreenBlocked = true;
+        return;
+      }
+      try {
+        await requestFs.call(root);
+      } catch {
+        // Avoid repeatedly requesting fullscreen if the browser or user blocks it.
+        fullscreenBlocked = true;
+      }
+    }
+
+    async function startPlayback() {
+      // Always start muted on launch to avoid browser audio-autoplay permission prompts.
+      video.muted = true;
+      try {
+        await video.play();
+      } catch {
+        // Wait for user click/tap if autoplay is disabled by browser settings.
+      }
+    }
+
+    function handlePageBackgrounded() {
+      if (iosFallbackTimer !== null) {
+        clearTimeout(iosFallbackTimer);
+        iosFallbackTimer = null;
+      }
+      if (!video.paused) {
+        video.pause();
+      }
+      video.muted = true;
+      if (launched) {
+        leftForSpotify = true;
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") {
+        handlePageBackgrounded();
+      }
+    });
+
+    window.addEventListener("pagehide", handlePageBackgrounded);
+
+    document.addEventListener("click", async () => {
+      if (leftForSpotify) return;
+      if (videoCompleted) {
+        if (isMobile) {
+          launchSpotify();
+        }
+        return;
+      }
+
+      if (!isAndroid) {
+        enterFullscreen();
+      }
+      if (video.muted) {
+        video.muted = false;
+      }
+      if (video.paused && !video.ended) {
+        try {
+          await video.play();
+        } catch {}
+      }
+    });
+
+    video.addEventListener("ended", () => {
+      videoCompleted = true;
+      if (isMobile) {
+        document.body.style.cursor = "pointer";
+        return;
+      }
+      launchSpotify();
+    });
+
+    video.addEventListener("loadedmetadata", updateVideoFit);
+    window.addEventListener("resize", updateVideoFit);
+    window.addEventListener("orientationchange", updateVideoFit);
+    window.addEventListener("DOMContentLoaded", startPlayback);
+  </script>
 </body>
 </html>
