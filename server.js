@@ -8,6 +8,7 @@ const ROOT = __dirname;
 const INDEX_PATH = path.join(ROOT, "index.html");
 const DEFAULT_VIDEO_PATH = path.join(ROOT, "New Project [C3E1D98].mp4");
 const TRANS_INTRO_PATH = path.join(ROOT, "trans intro.mp4");
+const NEW_INTRO_PATH = path.join(ROOT, "new intro.mp4");
 const SPOTIFY_APP_ID = "shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
 
 function serveVideo(req, res, videoPath = DEFAULT_VIDEO_PATH) {
@@ -62,6 +63,8 @@ const STATIC_ASSETS = {
   "/spotify-icon-192.png": { file: "spotify-icon-192.png", type: "image/png" },
   "/spotify-icon-512.png": { file: "spotify-icon-512.png", type: "image/png" },
   "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8" },
+  "/intro-sheet-0.png": { file: "intro-sheet-0.png", type: "image/png" },
+  "/intro-frames.json": { file: "intro-frames.json", type: "application/json; charset=utf-8" },
 };
 
 const server = http.createServer((req, res) => {
@@ -108,6 +111,11 @@ const server = http.createServer((req, res) => {
 
   if (decodedPath === "/trans intro.mp4") {
     serveVideo(req, res, TRANS_INTRO_PATH);
+    return;
+  }
+
+  if (decodedPath === "/new intro.mp4") {
+    serveVideo(req, res, NEW_INTRO_PATH);
     return;
   }
 
