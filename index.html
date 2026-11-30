@@ -126,6 +126,7 @@
     let iosFallbackTimer = null;
     let fullscreenBlocked = false;
     let mobileAnimFrame = null;
+    let mobileCleanup = null;
 
     function updateVideoFit() {
       if (isMobile || leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) {
@@ -396,11 +397,23 @@
         }
       }
 
+      function cleanup() {
+        if (mobileAnimFrame !== null) {
+          cancelAnimationFrame(mobileAnimFrame);
+          mobileAnimFrame = null;
+        }
+        window.removeEventListener("resize", resizeCanvases);
+        window.removeEventListener("orientationchange", resizeCanvases);
+        snowflakes = [];
+      }
+
       initWebGL();
       resizeCanvases();
       window.addEventListener("resize", resizeCanvases);
       window.addEventListener("orientationchange", resizeCanvases);
       mobileAnimFrame = requestAnimationFrame(renderFrame);
+
+      return cleanup;
     }
 
     async function launchSpotify() {
@@ -479,7 +492,7 @@
       }
     }
 
-    function handlePageBackgrounded() {
+    function handlePageBackgrounded(isUnload = false) {
       if (iosFallbackTimer !== null) {
         clearTimeout(iosFallbackTimer);
         iosFallbackTimer = null;
@@ -495,15 +508,19 @@
       if (launched) {
         leftForSpotify = true;
       }
+      if ((isUnload || leftForSpotify || videoCompleted) && mobileCleanup) {
+        mobileCleanup();
+        mobileCleanup = null;
+      }
     }
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
-        handlePageBackgrounded();
+        handlePageBackgrounded(false);
       }
     });
 
-    window.addEventListener("pagehide", handlePageBackgrounded);
+    window.addEventListener("pagehide", () => handlePageBackgrounded(true));
 
     document.addEventListener("click", async () => {
       if (leftForSpotify) return;
@@ -543,7 +560,7 @@
     window.addEventListener("orientationchange", updateVideoFit);
     window.addEventListener("DOMContentLoaded", () => {
       if (isMobile) {
-        createMobileSnowEffect();
+        mobileCleanup = createMobileSnowEffect();
       }
       startPlayback();
     });
