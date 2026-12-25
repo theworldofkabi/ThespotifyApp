@@ -40,7 +40,7 @@
       height: 100vh;
       height: 100dvh;
       z-index: 2;
-      object-fit: contain;
+      object-fit: cover;
       object-position: center;
       background: transparent;
       /* Hardware-decoded video composites over snowfall via screen blend without CPU/GPU frame extraction. */
@@ -97,7 +97,7 @@
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const isMobile = isAndroid || isIOS;
 
-    const DESKTOP_VIDEO_SRC = "new%20intro.mp4";
+    const DESKTOP_VIDEO_SRC = "desktop%20intro.mp4";
     const MOBILE_VIDEO_SRC = "new%20intro.mp4";
 
     if (isMobile) {
@@ -118,9 +118,14 @@
       if (isMobile || leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) {
         return;
       }
-      // Keep the full logo + Christmas hat Spotify mark uncropped at any window ratio;
-      // screen blending seamlessly hides the black background over the full-screen snowfall canvas.
-      video.style.objectFit = "contain";
+      const videoAspect = video.videoWidth / video.videoHeight;
+      const viewportAspect = window.innerWidth / window.innerHeight;
+      const aspectRatioDiff = Math.max(
+        videoAspect / viewportAspect,
+        viewportAspect / videoAspect
+      );
+      // Fill edge-to-edge on widescreen laptops; avoid cropping on narrow/portrait windows.
+      video.style.objectFit = aspectRatioDiff <= 1.45 ? "cover" : "contain";
     }
 
     function createSnowEffect() {

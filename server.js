@@ -9,6 +9,7 @@ const INDEX_PATH = path.join(ROOT, "index.html");
 const DEFAULT_VIDEO_PATH = path.join(ROOT, "New Project [C3E1D98].mp4");
 const TRANS_INTRO_PATH = path.join(ROOT, "trans intro.mp4");
 const NEW_INTRO_PATH = path.join(ROOT, "new intro.mp4");
+const DESKTOP_INTRO_PATH = path.join(ROOT, "desktop intro.mp4");
 const SPOTIFY_APP_ID = "shell:AppsFolder\\SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify";
 
 function serveVideo(req, res, videoPath = DEFAULT_VIDEO_PATH) {
@@ -114,6 +115,11 @@ const server = http.createServer((req, res) => {
 
   if (decodedPath === "/new intro.mp4") {
     serveVideo(req, res, NEW_INTRO_PATH);
+    return;
+  }
+
+  if (decodedPath === "/desktop intro.mp4") {
+    serveVideo(req, res, DESKTOP_INTRO_PATH);
     return;
   }
 
