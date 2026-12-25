@@ -39,9 +39,13 @@
       width: 100vw;
       height: 100vh;
       height: 100dvh;
+      z-index: 2;
       object-fit: cover;
       object-position: center;
-      background: #000;
+      background: transparent;
+      /* Hardware-decoded video composites over snowfall via screen blend without CPU/GPU frame extraction. */
+      mix-blend-mode: screen;
+      transform: translateZ(0);
       display: block;
     }
 
@@ -61,22 +65,13 @@
       height: 100dvh;
       z-index: 1;
       pointer-events: none;
-      display: none;
+      display: block;
       background: radial-gradient(circle at 50% 35%, #07131d 0%, #02060b 55%, #000000 100%);
     }
 
-    .mobile-active #snowCanvas {
-      display: block;
-    }
-
-    /* Hardware-decoded video composites over snowfall via screen blend without CPU/GPU frame extraction. */
     .mobile-active video {
-      z-index: 2;
       object-fit: contain;
       object-position: center;
-      background: transparent;
-      mix-blend-mode: screen;
-      transform: translateZ(0);
     }
   </style>
 </head>
@@ -118,8 +113,8 @@
     let iosFallbackTimer = null;
     let fullscreenBlocked = false;
     let snowAnimFrame = null;
-    let mobileCleanup = null;
-    let mobileResume = null;
+    let snowCleanup = null;
+    let snowResume = null;
 
     function updateVideoFit() {
       if (isMobile || leftForSpotify || !video.videoWidth || !video.videoHeight || !window.innerHeight) {
@@ -135,7 +130,7 @@
       video.style.objectFit = aspectRatioDiff <= 1.45 ? "cover" : "contain";
     }
 
-    function createMobileSnowEffect() {
+    function createSnowEffect() {
       const ctx = snowCanvas.getContext("2d", { alpha: true });
       if (!ctx) return null;
 
@@ -170,7 +165,8 @@
       ];
 
       function initFlakes() {
-        const targetCount = Math.min(48, Math.max(28, Math.round((width * height) / 18000)));
+        const maxFlakes = isMobile ? 48 : 96;
+        const targetCount = Math.min(maxFlakes, Math.max(28, Math.round((width * height) / 18000)));
         if (snowflakes.length !== targetCount) {
           snowflakes = new Array(targetCount);
           for (let i = 0; i < targetCount; i++) {
@@ -405,18 +401,18 @@
       if (launched) {
         leftForSpotify = true;
       }
-      if ((isUnload || leftForSpotify) && mobileCleanup) {
-        mobileCleanup();
-        mobileCleanup = null;
-        mobileResume = null;
+      if ((isUnload || leftForSpotify) && snowCleanup) {
+        snowCleanup();
+        snowCleanup = null;
+        snowResume = null;
       }
     }
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
         handlePageBackgrounded(false);
-      } else if (document.visibilityState === "visible" && !leftForSpotify && mobileResume) {
-        mobileResume();
+      } else if (document.visibilityState === "visible" && !leftForSpotify && snowResume) {
+        snowResume();
       }
     });
 
@@ -464,12 +460,10 @@
     window.addEventListener("resize", updateVideoFit);
     window.addEventListener("orientationchange", updateVideoFit);
     window.addEventListener("DOMContentLoaded", () => {
-      if (isMobile) {
-        const mobileCtrl = createMobileSnowEffect();
-        if (mobileCtrl) {
-          mobileCleanup = mobileCtrl.cleanup;
-          mobileResume = mobileCtrl.resume;
-        }
+      const snowCtrl = createSnowEffect();
+      if (snowCtrl) {
+        snowCleanup = snowCtrl.cleanup;
+        snowResume = snowCtrl.resume;
       }
       startPlayback();
     });
