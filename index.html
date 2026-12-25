@@ -355,8 +355,13 @@
       }
     }
 
-    async function enterFullscreen() {
-      if (fullscreenBlocked || document.fullscreenElement || document.webkitFullscreenElement) {
+    async function enterFullscreen(fromUserGesture = false) {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        return;
+      }
+      if (fromUserGesture) {
+        fullscreenBlocked = false;
+      } else if (fullscreenBlocked) {
         return;
       }
       const root = document.documentElement;
@@ -366,10 +371,21 @@
         return;
       }
       try {
-        await requestFs.call(root);
+        if (root.requestFullscreen) {
+          await root.requestFullscreen({ navigationUI: "hide" });
+        } else {
+          await requestFs.call(root);
+        }
       } catch {
-        // Avoid repeatedly requesting fullscreen if the browser or user blocks it.
-        fullscreenBlocked = true;
+        // Fallback without options if browser rejects FullscreenOptions dictionary.
+        try {
+          await requestFs.call(root);
+        } catch {
+          // Browsers require a user gesture for fullscreen; only stop retrying if a real gesture was blocked.
+          if (fromUserGesture) {
+            fullscreenBlocked = true;
+          }
+        }
       }
     }
 
@@ -416,17 +432,14 @@
 
     window.addEventListener("pagehide", () => handlePageBackgrounded(true));
 
-    document.addEventListener("click", async () => {
+    async function handleUserGesture() {
       if (leftForSpotify) return;
+      enterFullscreen(true);
       if (videoCompleted) {
         if (isMobile) {
           launchSpotify();
         }
         return;
-      }
-
-      if (!isAndroid) {
-        enterFullscreen();
       }
       if (video.muted) {
         video.muted = false;
@@ -436,6 +449,20 @@
           await video.play();
         } catch {}
       }
+    }
+
+    document.addEventListener("pointerdown", handleUserGesture, { passive: true });
+    document.addEventListener("click", handleUserGesture);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "f" || e.key === "F") {
+        if (document.fullscreenElement || document.webkitFullscreenElement) {
+          (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+        } else {
+          enterFullscreen(true);
+        }
+        return;
+      }
+      handleUserGesture();
     });
 
     video.addEventListener("ended", () => {
@@ -463,6 +490,9 @@
         snowCleanup = snowCtrl.cleanup;
         snowResume = snowCtrl.resume;
       }
+      // Best-effort fullscreen on load (works in installed PWA/kiosk contexts;
+      // normal browsers allow true fullscreen on the first tap/click/keypress).
+      enterFullscreen(false);
       startPlayback();
     });
   </script>
